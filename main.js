@@ -5,6 +5,7 @@
 // opens over the page and inserts into that chat). Files are served by the plugin process (server.py).
 import { createAttach } from "./attach.js";
 import { createFetchUi, t as tf } from "./fetchui.js";
+import { fieldHolder } from "./fieldrow.js";
 import { createFirstRun } from "./firstrun.js";
 import { createGallery } from "./gallery.js";
 import { makeT, setLangSource } from "./i18n.js";
@@ -16,7 +17,6 @@ const STR = {
     subtitle: "motion examples: hover to play, click to add a tag to a chat",
     title: "Motion Gallery",
     open_in: "Motion examples: put into this chat",
-    open_row: "Motion examples",
     search: "Search prompts, authors, tags…",
     reload: "Reload the gallery",
     insert_into: "Insert into chat",
@@ -58,7 +58,6 @@ const STR = {
     subtitle: "примеры моушна: наведи, и играет; клик ставит тег в чат",
     title: "Motion Gallery",
     open_in: "Примеры моушна: вставить в этот чат",
-    open_row: "Примеры моушна",
     search: "Поиск по промтам, авторам, тегам…",
     reload: "Обновить галерею",
     insert_into: "Вставлять в чат",
@@ -110,7 +109,7 @@ let cfg = { composer_button: true };   // the settings the plugin process report
 const slotRoots = new Set();   // the nodes of that button, so a late answer of the process can take them out of inputs already drawn
 function onSettings(v) {
   cfg = { ...cfg, ...v };
-  if (cfg.composer_button === false) for (const r of slotRoots) r.replaceChildren();
+  if (cfg.composer_button === false) for (const r of slotRoots) { r.__fieldHolder?.replaceChildren(); r.replaceChildren(); }
 }
 
 const local = () => ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -320,7 +319,7 @@ export default function register(h) {
     hide() { main?.stop(); },
   });
   // the button that opens the gallery over the chat input: before the microphone where the hub has the composer.tools slot
-  // (an addition of this hub), otherwise a compact row above the input in session.composer (the shared hub has it). Never both.
+  // (an addition of this hub), otherwise session.composer (the shared hub has it) draws it into the field's row before the mic. Never both.
   // A hub with neither place would put a "no such slot" error on the Plugins tab, so a slot is asked for only where it exists
   const slot = hub.capabilities?.composerTools === 1 ? TOOLS : place();
   if (slot && typeof hub.addSlot === "function") addButton(slot);
@@ -337,23 +336,23 @@ const place = () => (SLOTS[TOOLS] ? TOOLS : SLOTS[ABOVE] ? ABOVE : null);
 const formOf = (root) => root.closest("form") || root.closest(".dock-inner")?.querySelector("form.composer") || null;
 
 function addButton(slot) {
-  const row = slot === ABOVE;   // above the input: a compact row with a word, not a round icon among the tools
   hub.addSlot(slot, {
     id: "gallery",
     render(root, snap, ctx) {
       slotRoots.add(root);
-      if (!ctx.session || cfg.composer_button === false) return root.replaceChildren();   // not a session chat (a plugin's own input, forms), or the owner switched the button off
-      let b = root.firstChild;
+      if (!ctx.session || cfg.composer_button === false) { root.__fieldHolder?.replaceChildren(); return root.replaceChildren(); }   // not a session chat (a plugin's own input, forms), or the owner switched the button off
+      // the shared core: the button stands in the field's row before the mic (fieldrow.js), not in a card above the field
+      const box = slot === ABOVE ? fieldHolder(root, { cls: "mg-in-field", order: 30 }) : root;
+      let b = box.firstChild;
       if (!b) {
-        b = hub.el("button", row ? "btn quiet mg-open mg-row" : "btn round quiet mg-open");
+        b = hub.el("button", "btn round quiet mg-open");
         b.type = "button";
-        b.innerHTML = '<span class="mg-oi" aria-hidden="true"></span>' + (row ? '<span class="mg-ol"></span>' : "");
+        b.innerHTML = '<span class="mg-oi" aria-hidden="true"></span>';
         b.addEventListener("click", () => { const form = formOf(root); if (over) over.close(); else if (form) openOver(form); });
-        root.append(b);
+        box.append(b);
       }
       b.title = tr("open_in");
       b.setAttribute("aria-label", tr("open_in"));
-      if (row) b.querySelector(".mg-ol").textContent = tr("open_row");
       b.classList.toggle("on", !!over);
       b.setAttribute("aria-pressed", String(!!over));
     },

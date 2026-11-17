@@ -31,8 +31,10 @@ else:
 
 # What the page throws on its own. The driver's "errors" step reloads the page first and sees only the reload, so a collector is
 # installed before the page scripts ({"go": ..., "init": COLLECT}) and read with eval. A <video> that fails is expected for a
-# preview that is not uploaded yet (the card must go calm: data-nopreview), it is not an error of the page.
-COLLECT = ("window.__mg = []; addEventListener('error', e => { if (!(e.target && e.target.tagName === 'VIDEO')) "
+# preview that is not uploaded yet (the card must go calm: data-nopreview), it is not an error of the page. Neither is the
+# browser's "ResizeObserver loop completed" notice: the shared core's page gives it with or without the plugin.
+COLLECT = ("window.__mg = []; addEventListener('error', e => { if (!(e.target && e.target.tagName === 'VIDEO') && "
+           "!String(e.message).startsWith('ResizeObserver loop')) "
            "window.__mg.push(String(e.message || (e.target && e.target.src) || 'error')); }, true); "
            "addEventListener('unhandledrejection', e => window.__mg.push(String(e.reason))); "
            "const ce = console.error; console.error = (...a) => { window.__mg.push(a.join(' ')); ce.apply(console, a); };")
@@ -247,8 +249,9 @@ class ButtonOff(Sandbox):
 
 @unittest.skipUnless(READY and CHROME_READY, "needs HUB_CODE, MG_STUB, node and a headless Chrome")
 class Place(Sandbox):
-    """The button sits in the hub's own place composer.tools (before the microphone); a hub without it (the shared core) gets a
-    compact row in session.composer above the input - one button, never both - and no error on the Plugins tab."""
+    """The button sits in the input's row before the microphone: in the hub's own place composer.tools, and on a hub without it
+    (the shared core) in a holder of its own in the same row, with session.composer left empty and not shown (no empty card
+    above the input) - one button, never both - and no error on the Plugins tab."""
 
     def test_the_button_follows_the_place_and_nothing_is_reported(self):
         r = self.run_steps([
@@ -261,6 +264,7 @@ class Place(Sandbox):
             (None, {"until": "!!document.querySelector('.mg-open')", "ms": 10000}),
             ("inForm", {"eval": "document.querySelectorAll('form.composer .mg-open').length"}),
             ("inRow", {"eval": "document.querySelectorAll('.slot-host.composer .mg-open').length"}),
+            ("hostShown", {"eval": "[...document.querySelectorAll('.slot-host.composer')].filter(h => h.getClientRects().length).length"}),
             ("all", {"eval": "document.querySelectorAll('.mg-open').length"}),
             (None, self.shot("composer-button.png", width=1300, height=900)),
             ("seen", {"eval": "window.__pl"}),
@@ -270,8 +274,10 @@ class Place(Sandbox):
         self.assertEqual(info["problems"], [], "nothing on the Plugins tab")
         self.assertEqual(json.loads(r["thrown"]["eval"]), [], "nothing thrown on the page")
         self.assertEqual(r["all"]["eval"], 1, "one button, never both places")
-        self.assertEqual(r["inForm"]["eval"], 1 if info["tools"] else 0, "before the microphone exactly when the hub has composer.tools " + str(info))
-        self.assertEqual(r["inRow"]["eval"], 0 if info["tools"] else 1, "without composer.tools the button goes to session.composer " + str(info))
+        self.assertEqual(r["inForm"]["eval"], 1, "before the microphone in the input's row, with or without composer.tools " + str(info))
+        self.assertEqual(r["inRow"]["eval"], 0, "nothing in the row above the input " + str(info))
+        if not info["tools"]:
+            self.assertEqual(r["hostShown"]["eval"], 0, "no empty card above the input on the shared core " + str(info))
 
     def test_the_row_button_opens_the_gallery_over_the_input(self):
         r = self.run_steps([
